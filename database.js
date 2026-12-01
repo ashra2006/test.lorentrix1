@@ -9,7 +9,7 @@ async function createDatabase() {
 const context = new AsyncLocalStorage();
 let DB;
 const configuredUrl = process.env.DATABASE_URL || process.env.POSTGRES_URL;
-const connectionString = configuredUrl || process.env.POSTGRES_PRISMA_URL || process.env.POSTGRES_URL_NON_POOLING;
+const connectionString = configuredUrl || process.env.POSTGRES_URL_NON_POOLING || process.env.POSTGRES_PRISMA_URL;
 if (connectionString) {
  const { default: pg } = await import('pg');
  pg.types.setTypeParser(20, Number);
@@ -17,10 +17,6 @@ if (connectionString) {
  if (!configuredUrl) {
   const url = new URL(connectionString);
   if (url.hostname.endsWith('.supabase.com') || url.hostname.endsWith('.supabase.co')) {
-   // node-postgres replaces the SSL options when the URL contains SSL parameters.
-   for (const parameter of ['sslmode', 'sslcert', 'sslkey', 'sslrootcert']) {
-    url.searchParams.delete(parameter);
-   }
    // Supabase's published PostgreSQL CA (prod-ca-2021.crt).
    const ca = `-----BEGIN CERTIFICATE-----
 MIIDxDCCAqygAwIBAgIUbLxMod62P2ktCiAkxnKJwtE9VPYwDQYJKoZIhvcNAQEL
@@ -45,11 +41,22 @@ Cea13BX2ZgJc7Au30vihLhub52De4P/4gonKsNHYdbWjg7OWKwNv/zitGDVDB9Y2
 CMTyZKG3XEu5Ghl1LEnI3QmEKsqaCLv12BnVjbkSeZsMnevJPs1Ye6TjjJwdik5P
 o/bKiIz+Fq8=
 -----END CERTIFICATE-----`;
-   connectionOptions = { connectionString: url.toString(), ssl: { ca, rejectUnauthorized: true } };
+   // Pass provider credentials and verified TLS separately from URL settings.
+   connectionOptions = {
+    host: url.hostname,
+    port: Number(url.port || 5432),
+    user: decodeURIComponent(url.username),
+    password: decodeURIComponent(url.password),
+    database: decodeURIComponent(url.pathname.slice(1)) || 'postgres',
+    ssl: { ca, rejectUnauthorized: true },
+   };
   }
  }
  const pool = new pg.Pool({ ...connectionOptions, max: 3, connectionTimeoutMillis: 10000, idleTimeoutMillis: 10000, allowExitOnIdle: true });
- const client = await pool.connect();
+ const client = await pool.connect().catch(error => {
+  console.error('PostgreSQL connection failed', { code: error.code, providerCa: Boolean(connectionOptions.ssl?.ca) });
+  throw error;
+ });
  try {
   await client.query('BEGIN');
   await client.query('SELECT pg_advisory_xact_lock(711152)');
