@@ -8,10 +8,12 @@ export function getDatabase() {
 async function createDatabase() {
 const context = new AsyncLocalStorage();
 let DB;
-if ((process.env.DATABASE_URL || process.env.POSTGRES_URL)) {
+const connectionString = process.env.DATABASE_URL || process.env.POSTGRES_URL
+  || process.env.POSTGRES_PRISMA_URL || process.env.POSTGRES_URL_NON_POOLING;
+if (connectionString) {
  const { default: pg } = await import('pg');
  pg.types.setTypeParser(20, Number);
- const pool = new pg.Pool({ connectionString: (process.env.DATABASE_URL || process.env.POSTGRES_URL), max: 3, connectionTimeoutMillis: 10000, idleTimeoutMillis: 10000, allowExitOnIdle: true });
+ const pool = new pg.Pool({ connectionString, max: 3, connectionTimeoutMillis: 10000, idleTimeoutMillis: 10000, allowExitOnIdle: true });
  const client = await pool.connect();
  try {
   await client.query('BEGIN');
